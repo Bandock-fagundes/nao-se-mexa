@@ -59,7 +59,7 @@ export class RoomManager {
         send(conn.ws, { t: 'dres', ...r });
         break;
       }
-      case 'lobby': if (room.hostId === pid && room.state === 'ended') { if (!room.test && room.match && room.match.result === 'win') room.phase = Math.min(MAX_PHASE, room.match.phase + 1); room.state = 'lobby'; room.match = null; for (const p of room.players.values()) p.ready = false; this.broadcastRoom(room); this.broadcast(room, { t: 'tolobby' }); } break;
+      case 'lobby': if (room.hostId === pid && room.state === 'ended') { if (!room.test) room.phase = 1; /* v1.1: as 3 fases acontecem na mesma partida — nova partida recomeça na fase 1 */ room.state = 'lobby'; room.match = null; for (const p of room.players.values()) p.ready = false; this.broadcastRoom(room); this.broadcast(room, { t: 'tolobby' }); } break;
       case 'leave': this.leave(conn); break;
       case 'in': {
         if (room.state !== 'playing' || !room.match) return;
@@ -80,8 +80,9 @@ export class RoomManager {
   advancePhase(room, msg) {
     const last = room.match;
     if (msg.fresh) room.phase = 1;
-    else if (msg.next && last && last.result === 'win') room.phase = Math.min(MAX_PHASE, last.phase + 1);
-    else if (last) room.phase = last.phase;
+    else if (!room.test) room.phase = 1; // v1.1: campanha completa (fases 1→3) em cada partida
+    else if (msg.next && last && last.result === 'win') room.phase = Math.min(MAX_PHASE, (last.startPhase ?? last.phase) + 1);
+    else if (last) room.phase = last.startPhase ?? last.phase;
   }
   roomInfo(room) {
     return {
@@ -243,6 +244,18 @@ export class RoomManager {
       }
       if (m.events.length) { this.broadcast(room, { t: 'ev', events: m.events }); m.events = []; }
       try { this.broadcast(room, { ...m.snapshot(), t: 's' }, true); } catch (e) { console.error(`[sala ${room.code}] erro no snapshot:`, e && e.stack || e); }
+      // v1.1: barra de detecção — cada cliente recebe SÓ o próprio medidor (0..1), ~10×/s quando muda
+      room.susAcc = (room.susAcc || 0) + dt;
+      if (room.susAcc >= 0.1 && m.creature && m.creature.susOf) {
+        room.susAcc = 0;
+        for (const p of room.players.values()) {
+          const ws = p.conn && p.conn.ws; if (!ws || ws.readyState !== 1) continue;
+          const su = m.creature.susOf(p.id), v = Math.round(su.v * 100) / 100;
+          if (v === p.lastSus && su.up === p.lastSusUp && v === 0) continue;
+          p.lastSus = v; p.lastSusUp = su.up;
+          send(ws, { t: 'sus', v, up: su.up ? 1 : 0 });
+        }
+      }
       if (room.test) {
         room.diagAcc += dt;
         if (room.diagAcc > 0.4) { room.diagAcc = 0; try { this.broadcast(room, { ...m.diag(), t: 'diag' }, true); } catch (e) { console.error('diag', e.message); } }

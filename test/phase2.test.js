@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeMatch, clearCorridor, wallSpot, run, stepPlayer, strafe, navAtDistance } from './helpers.js';
+import { runUntilAlert } from './helpers.js';
 import { LEVELS } from '../shared/config.js';
 import { hearingCheck, makeSoundEvent } from '../server/senses.js';
 import { SOUND_TYPES } from '../shared/config.js';
@@ -13,10 +14,10 @@ test('F2: comportamentos da fase 1 continuam (visão por movimento, sem ver atra
   const m = makeMatch(2, SEED);
   const c = clearCorridor(m, 1, 30);
   m.debugPlaceCreature(c.x0, c.z, c.L, Math.PI / 2);
-  m.debugPlacePlayer('p1', c.x0 + 9, c.z, c.L);
+  m.debugPlacePlayer('p1', c.x0 + 6, c.z, c.L);
   run(m, 2, () => m.applyInput('p1', { x: m.players.get('p1').x, z: m.players.get('p1').z, yaw: 1, fl: false }));
   assert.equal(m.creature.state, 'hold', 'parado e silencioso: não detectado');
-  run(m, 1.2, strafe(m, 'p1', 1.2, 0.4));
+  runUntilAlert(m, 8, strafe(m, 'p1', 1.2, 0.4)); // v1.1: passo lento no escuro enche a barra devagar
   assert.ok(['alert', 'chase'].includes(m.creature.state));
   const m2 = makeMatch(2, SEED);
   const w = wallSpot(m2, 1);

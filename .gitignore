@@ -1,7 +1,11 @@
 node_modules/
 dist/
+dist-desktop/
+desktop/node_modules/
+desktop/game/
 .puppeteer-cache/
 shots/
 work/
 *.log
 .DS_Store
+dist-itch/

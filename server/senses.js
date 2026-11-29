@@ -41,7 +41,7 @@ export function visionCheck(match, c, p, { focused = false } = {}) {
   const look = c.yaw + c.headYaw;
   const ang = Math.abs(angleDiff(Math.atan2(dx, dz), look));
   res.inFov = ang <= half * DEG;
-  res.inRange = dist <= range;
+  res.inRange = dist <= range; res.range = range;
   const L = c.level;
   res.los = match.world.lineOfSight(L, c.x, c.z, p.x, p.z) && (p.level === L || match.world.lineOfSight(p.level, c.x, c.z, p.x, p.z));
   res.moving = isPlayerMoving(p, match.t);

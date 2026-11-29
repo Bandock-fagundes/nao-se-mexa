@@ -1,9 +1,34 @@
 // Cliente WebSocket com reconexão automática (token de sessão) e detecção de servidor fora do ar.
+import { STANDALONE, ONLINE_WS, ONLINE_SITE } from './serverUrl.js';
 export class Net {
   constructor() {
     this.ws = null; this.handlers = {}; this.session = null; this.state = 'idle';
     this.ping = 0; this.lastPong = 0; this.queue = [];
-    this.url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws';
+    // padrão (site e servidor local do app de PC): o mesmo host que serviu a página, caminho /ws
+    this.url = Net.defaultUrl();
+    this.healthUrl = Net.defaultHealth();
+    this.remote = STANDALONE;
+  }
+  // v1.1: fora do servidor do jogo (itch.io / arquivo), usa o servidor online
+  static defaultUrl() { return STANDALONE ? ONLINE_WS + '/ws' : (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'; }
+  static defaultHealth() { return STANDALONE ? ONLINE_SITE + '/health' : '/health'; }
+  // v9b-pc: servidor configurável (app de PC: local, online, rede local ou IP). Aceita 'host:porta', 'ws(s)://…' ou 'http(s)://…'.
+  static resolve(addr) {
+    let a = String(addr || '').trim();
+    if (!a) return { url: Net.defaultUrl(), healthUrl: Net.defaultHealth() };
+    if (!/^[a-z]+:\/\//i.test(a)) a = 'ws://' + a;
+    const u = new URL(a.replace(/^http/i, 'ws'));
+    const secure = u.protocol === 'wss:';
+    const host = u.host;
+    return { url: (secure ? 'wss://' : 'ws://') + host + '/ws', healthUrl: (secure ? 'https://' : 'http://') + host + '/health' };
+  }
+  // troca o servidor; fecha uma conexão aberta com outro endereço (sem disparar reconexão)
+  setServer(addr) {
+    const r = Net.resolve(addr);
+    if (r.url === this.url) return false;
+    this.url = r.url; this.healthUrl = r.healthUrl;
+    if (this.ws) { const old = this.ws; this.ws = null; this.state = 'idle'; try { old.close(); } catch { } }
+    return true;
   }
   on(t, fn) { (this.handlers[t] = this.handlers[t] || []).push(fn); }
   emit(t, m) { for (const fn of this.handlers[t] || []) fn(m); }
@@ -32,7 +57,7 @@ export class Net {
     });
     if (!this.pingTimer) this.pingTimer = setInterval(() => this.heartbeat(), 2000);
     // v2: keepalive HTTP leve a cada 4 min enquanto estiver numa sala (o Render grátis dorme sem tráfego de entrada)
-    if (!this.kaTimer) this.kaTimer = setInterval(() => { if (this.session && this.state === 'open') fetch('/health', { cache: 'no-store' }).catch(() => { }); }, 4 * 60 * 1000);
+    if (!this.kaTimer) this.kaTimer = setInterval(() => { if (this.session && this.state === 'open') fetch(this.healthUrl, { cache: 'no-store', mode: 'no-cors' }).catch(() => { }); }, 4 * 60 * 1000);
     return this.openPromise;
   }
   heartbeat() {

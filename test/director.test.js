@@ -190,8 +190,8 @@ test('Perseguição é escapável: correr, quebrar a linha de visão e ficar par
     const c = clearCorridor(m, 1, 30); if (!c) continue;
     for (const p of m.players.values()) p.flashlight = false;
     m.debugPlaceCreature(c.x0, c.z, c.L, Math.PI / 2); m.creature.setState('patrol'); m.creature.path = null;
-    m.debugPlacePlayer('p1', c.x0 + 11, c.z, c.L);
-    run(m, 0.8, strafe(m, 'p1'));
+    m.debugPlacePlayer('p1', c.x0 + 7, c.z, c.L);
+    for (let k = 0; k < 80 && !['alert', 'chase'].includes(m.creature.state); k++) run(m, 0.05, strafe(m, 'p1'));
     if (!['alert', 'chase'].includes(m.creature.state)) continue;
     const p = m.players.get('p1');
     // esconderijo: ponto de uma sala do térreo, mais longe da criatura que do jogador, fora da visão dela

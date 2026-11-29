@@ -15,6 +15,7 @@ import { buildKey } from './render/props.js';
 import { storyPainting } from './story.js';
 import { LEVEL_INFO } from '../../shared/sound.js';
 import { headroomY } from '../../shared/ceiling.js';
+import { DetectMeter } from './detect.js';
 
 // v2: marcadores vistos ATRAVÉS das paredes (sem teste de profundidade): porta de saída e "fantasminha"
 function xrayMat(color, opacity = 0.8) { return new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false }); }
@@ -55,6 +56,7 @@ export class Game {
     // criatura
     this.cr = buildCreature(M); this.R.scene.add(this.cr.root); this.cr.root.visible = false;
     this.cr.anim.footCb = (foot, run) => this.creatureStep(foot, run);
+    this.detect = new DetectMeter(this.R.scene); // v1.1: barra de detecção
     this.crState = null; this.crSnaps = [];
     // mão + lanterna
     this.hand = buildHand(M); this.R.handScene.add(this.hand.root); this.handAnim = new HandAnimator(this.hand);
@@ -68,12 +70,12 @@ export class Game {
     this.spot.castShadow = this.R.q.shadows; this.spot.shadow.mapSize.set(this.R.q.shadowSize, this.R.q.shadowSize); this.spot.shadow.camera.near = 0.15; this.spot.shadow.bias = -0.0006; this.spot.shadow.normalBias = 0.02;
     // v4: a sombra da lanterna só considera 14 m (a luz vai até 28 m, mas lá longe já é fraca e a névoa cobre):
     // menos objetos entram no mapa de sombra a cada quadro. A única luz com sombra é a lanterna (luminárias sem sombra).
-    { const sh = this.spot.shadow, up = sh.updateMatrices.bind(sh); sh.updateMatrices = (light) => { const d = light.distance; light.distance = Math.min(d || 14, 14); up(light); light.distance = d; }; }
+    { const sh = this.spot.shadow, up = sh.updateMatrices.bind(sh); sh.updateMatrices = (light) => { const d = light.distance; light.distance = Math.min(d || 18, 18); up(light); light.distance = d; }; }
     this.R.scene.add(this.spot); this.R.scene.add(this.spot.target);
     this.beam = makeBeamCone(7.5, 0.34, FL.beamStrength, FL.beamColor); this.R.scene.add(this.beam);
     this.R.onQualityChange = (q) => { this.spot.castShadow = q.shadows; this.spot.map = q.shadows ? this.flCookie : null; this.spot.shadow.mapSize.set(q.shadowSize, q.shadowSize); if (this.spot.shadow.map) { this.spot.shadow.map.dispose(); this.spot.shadow.map = null; } };
     // lanternas dos colegas (luzes fixas reaproveitadas)
-    this.remoteSpots = [0, 1, 2].map(() => { const s = new THREE.SpotLight(FL.color, 0, 18, FL.angle, FL.penumbra, FL.decay); this.R.scene.add(s); this.R.scene.add(s.target); const c = makeBeamCone(6, 0.34, FL.beamStrength * 0.75, FL.beamColor); c.visible = false; this.R.scene.add(c); return { s, c }; });
+    this.remoteSpots = [0, 1, 2].map(() => { const s = new THREE.SpotLight(FL.color, 0, 30, FL.angle, FL.penumbra, FL.decay); this.R.scene.add(s); this.R.scene.add(s.target); const c = makeBeamCone(6, 0.34, FL.beamStrength * 0.75, FL.beamColor); c.visible = false; this.R.scene.add(c); return { s, c }; });
     this.mates = new Map(); this.snaps = [];
     // espectador: luz de preenchimento suave em volta do colega observado (a figura inteira fica legível)
     this.specFill = new THREE.PointLight(0xc4ccdc, 0, 7, 1.4); this.R.scene.add(this.specFill);
@@ -95,6 +97,7 @@ export class Game {
     window.__game = this;
   }
   dispose() {
+    if (this.detect) this.detect.dispose();
     this.R.scene.remove(this.view.root, this.cr.root, this.spot, this.spot.target, this.beam, this.specFill, this.specRim);
     const hf = document.getElementById('hFl'); if (hf) hf.style.display = '';
     const vg = document.getElementById('vignette'); if (vg) vg.style.opacity = '';
@@ -135,6 +138,7 @@ export class Game {
     }
     this.lastSnap = m;
   }
+  onSus(m) { this.detect.onMsg(m); }
   onCorrection(m) { this.p.x = m.x; this.p.z = m.z; this.p.level = m.level; this.p.vx = this.p.vz = 0; this.corrections = (this.corrections || 0) + 1; }
   onEvents(list) {
     for (const e of list) this.onEvent(e);
@@ -176,7 +180,17 @@ export class Game {
         break;
       }
       case 'go': this.wakeCam = { t0: performance.now(), dur: (e.intro || 8) * 1000 }; if (this.app.onWakeGo) this.app.onWakeGo(this, e.intro); break;
-      case 'begin': this.frozen = false; this.wakeCam = null; if (this.app.onWakeEnd) this.app.onWakeEnd(this); break;
+      case 'begin':
+        this.frozen = false; this.wakeCam = null;
+        if (e.blackout) { if (this.app.onBlackoutEnd) this.app.onBlackoutEnd(this); }
+        else if (this.app.onWakeEnd) this.app.onWakeEnd(this);
+        break;
+      // v1.1: chave colocada → apagão para todos → próxima fase (mesma partida)
+      case 'phase':
+        this.phase = e.phase; this.frozen = true;
+        this.p.vx = this.p.vz = 0;
+        if (this.app.onPhase) this.app.onPhase(this, e);
+        break;
       case 'exit': this.exitOpen = true; this.world.exitOpen = true; V.exit.open = true; this.toast(`${e.by === this.myId ? 'Você destrancou' : e.name + ' destrancou'} a saída! Fujam!`, 'key'); break;
       case 'death': {
         // v2: a morte de um colega NÃO é anunciada — só quem achar o corpo fica sabendo.
@@ -345,7 +359,7 @@ export class Game {
     this.updateSpecFill(dt);
     // ----- visibilidade por andar / neblina -----
     for (let L = 0; L < 4; L++) this.view.levels[L].visible = Math.abs(L - camLevel) <= 1;
-    const fogD = LIGHTING.fog.density[camLevel] ?? LIGHTING.fog.density[1]; // v9b: névoa escura densa (config)
+    const fogD = (LIGHTING.fog.density[camLevel] ?? LIGHTING.fog.density[1]) * (p.fl && active ? (LIGHTING.flashlight.fogMul ?? 1) : 1); // v9b: névoa escura densa (config); v1.1: mais rala com a lanterna
     R.scene.fog.density += (fogD - R.scene.fog.density) * Math.min(1, dt * 2);
     // ----- luzes -----
     this.pool.update(dt, this.t, cam.position, camLevel, this.view.lamps);
@@ -356,10 +370,12 @@ export class Game {
     // ----- lanterna local -----
     const showHand = active && (!this.frozen || wk > 0.85);
     this.hand.root.visible = showHand;
-    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
-    const right = new THREE.Vector3(1, 0, 0).applyQuaternion(cam.quaternion);
-    const up = new THREE.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
-    const lensPos = cam.position.clone().addScaledVector(right, 0.12).addScaledVector(up, -0.1).addScaledVector(fwd, 0.05);
+    // v1.1 (desempenho): vetores reaproveitados (antes 4 alocações por quadro)
+    const V = this._v ||= { f: new THREE.Vector3(), r: new THREE.Vector3(), u: new THREE.Vector3(), l: new THREE.Vector3() };
+    const fwd = V.f.set(0, 0, -1).applyQuaternion(cam.quaternion);
+    const right = V.r.set(1, 0, 0).applyQuaternion(cam.quaternion);
+    const up = V.u.set(0, 1, 0).applyQuaternion(cam.quaternion);
+    const lensPos = V.l.copy(cam.position).addScaledVector(right, 0.12).addScaledVector(up, -0.1).addScaledVector(fwd, 0.05);
     const flOn = p.fl && active;
     // lanterna perto de superfície (bilhete, quadro, parede, mesa a menos de ~1,5 m): reduz a intensidade
     // na proporção do quadrado da distância, para a luz não "estourar" em branco quando se chega perto para ler
@@ -394,6 +410,7 @@ export class Game {
     this.ambientAudio(dt);
     // ----- HUD -----
     this.ui.updateHud(this);
+    this.detect.update(dt, this);
     // espectador: sem rótulo da lanterna e sem o vermelho da morte depois que a tela de morte foi fechada
     const spectating = !p.alive || p.escaped;
     const hf = document.getElementById('hFl'); if (hf) hf.style.display = spectating ? 'none' : '';
@@ -935,19 +952,25 @@ export class Game {
     }
     // criatura: respiração, rosnado
     const cs = this.crState;
-    if (cs && this.cr.root.visible) {
-      const head = this.cr.root.position.clone(); head.y += 2.7;
-      const d = head.distanceTo(cam);
+    // v1.1: a criatura soa mais (posicional, com oclusão): respiração/rosnado mesmo fora de vista, estalos e
+    // gemidos graves de vez em quando; batimento cardíaco do jogador pela distância E pela barra de detecção.
+    if (cs) {
+      const head = (this._head ||= new THREE.Vector3()).copy(this.cr.root.position); head.y += 2.7;
+      const sameish = Math.abs(cs.level - (this.camLevel ?? this.p.level)) <= 1;
+      const d = sameish ? head.distanceTo(cam) : 99;
       this.breathT -= dt;
-      if (this.breathT <= 0 && d < 26) {
-        const chasing = cs.state === 'chase';
-        this.breathT = chasing ? 1.4 : 2.4 + Math.random() * 1.2;
-        a.play(chasing && Math.random() < 0.5 ? 'growl' : 'breath', head, { volume: chasing ? 1.2 : 0.8, refDistance: 2, maxDistance: 35, dur: chasing ? 1.1 : 1.8 });
+      if (this.breathT <= 0 && d < 30) {
+        const chasing = cs.state === 'chase' || cs.state === 'alert';
+        this.breathT = chasing ? 1.2 : 2.0 + Math.random() * 1.4;
+        const r = Math.random();
+        const kind = chasing ? (r < 0.55 ? 'growl' : 'breath') : (d < 9 && r < 0.25 ? 'growl' : r < 0.35 ? 'clicks' : 'breath');
+        a.play(kind, head, { volume: chasing ? 1.3 : kind === 'clicks' ? 0.45 : 0.9, refDistance: 2.2, maxDistance: 40, dur: chasing ? 1.0 : 1.9 });
       }
-      // batimento cardíaco: criatura próxima e visível para o jogador
-      const vis = d < 10 && this.p.alive && this.world.lineOfSight(this.p.level, this.p.x, this.p.z, this.cr.root.position.x, this.cr.root.position.z) && cs.level === this.p.level;
+      const sus = this.detect ? this.detect.shown : 0;
+      const near = this.p.alive && !this.p.escaped && cs.level === this.p.level ? Math.max(0, 1 - d / 12) : 0;
+      const fear = Math.max(near, sus);
       this.heartT -= dt;
-      if (vis && this.heartT <= 0) { this.heartT = 0.45 + d * 0.06; a.play('heartbeat', null, { volume: 0.5 + (1 - d / 10) * 0.6 }); }
+      if (fear > 0.08 && this.heartT <= 0) { this.heartT = 1.15 - 0.7 * fear; a.play('heartbeat', null, { volume: 0.35 + 0.75 * fear }); }
     }
     // ofegante
     if (this.p.alive && this.p.stamina < 2.2) { this.pantT -= dt; if (this.pantT <= 0) { this.pantT = 0.8; a.play('pant', null, { volume: 0.6 }); } }

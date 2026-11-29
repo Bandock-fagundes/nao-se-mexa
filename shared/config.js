@@ -31,11 +31,14 @@ export const T = { VOID: 0, FLOOR: 1, WALL: 2, DOOR: 3, STAIR: 4, LOW: 5, TALL: 
 
 export const PHASES = {
   // v2: sempre 3 chaves por casa (depositadas na porta por qualquer jogador, em parcelas)
-  1: { keys: 3, vision: true, hearing: false, smell: false, title: 'FASE 1 — A CRIATURA VÊ', wake: ['FASE 1 — ELE VÊ.', 'Não se mexa quando ele estiver perto.'] },
-  2: { keys: 3, vision: true, hearing: true, smell: false, title: 'FASE 2 — A CRIATURA ESCUTA', wake: ['FASE 2 — ELE OUVE.', 'Faça o mínimo de barulho.'] },
-  3: { keys: 3, vision: true, hearing: true, smell: true, title: 'FASE 3 — A CRIATURA FAREJA', wake: ['FASE 3 — ELE SENTE SEU CHEIRO.', 'Ele vai te farejar.'] },
+  // v1.1: as fases avançam DENTRO da mesma partida: cada chave colocada na porta → apagão → próxima fase
+  1: { keys: 3, vision: true, hearing: false, smell: false, title: 'FASE 1 — A CRIATURA VÊ', wake: ['FASE 1 — ELA VÊ.', 'Não se mexa quando ela olhar.'] },
+  2: { keys: 3, vision: true, hearing: true, smell: false, title: 'FASE 2 — A CRIATURA ESCUTA', wake: ['FASE 2 — ELA OUVE.', 'Agora ela também escuta. Faça o mínimo de barulho.'] },
+  3: { keys: 3, vision: true, hearing: true, smell: true, title: 'FASE 3 — A CRIATURA FAREJA', wake: ['FASE 3 — ELA FAREJA.', 'Ela vê, ouve e sente o seu cheiro. Fuja.'] },
 };
 export const MAX_PHASE = 3;
+// v1.1: apagão entre fases (todos os jogadores): a partida congela por 'seconds' (ninguém se move nem morre)
+export const BLACKOUT = { seconds: 5 };
 // v3: cena "acordando" no início de cada fase. O servidor espera todos carregarem (até waitMax s), manda 'go'
 // e congela a partida (criatura parada, ninguém se move nem morre) durante 'seconds'.
 export const WAKE = { seconds: 8, waitMax: 25 };
@@ -63,15 +66,21 @@ export const CREATURE = {
 
 // Parâmetros de IA (ajustáveis)
 export const AI = {
-  fovDeg: 100,
-  visionRange: [0, 19, 21, 23],   // por fase, metros (faixa 15–25)
-  stalkRange: 11.5,               // viu se mexer mais longe que isto: vai andando na direção (não dispara)
+  // v1.1: visão bem mais curta e estreita (antes 100° e 19/21/23 m) — ela não enxerga um cômodo inteiro de longe
+  fovDeg: 80,
+  visionRange: [0, 10.5, 11, 12], // por fase, metros
+  stalkRange: 7.5,                // viu se mexer mais longe que isto: vai andando na direção (não dispara)
   visionTick: 0.15,               // s entre checagens de visão
   moveSpeedThreshold: 0.35,       // m/s de deslocamento do corpo para contar como movimento
   standUpWindow: 0.6,             // levantar-se de agachado conta como movimento por este tempo
   detectionMemory: 2.0,           // s que uma detecção visual permanece válida sem novo movimento
   alertTime: 0.55,                // s parada repentina + confirmação antes de perseguir
-  flashlight: { rangeMul: 1.3, darkRangeMul: 0.75, fovBonusDeg: 20, beamHalfDeg: 24, beamRange: 15 },
+  flashlight: { rangeMul: 1.2, darkRangeMul: 0.75, fovBonusDeg: 14, beamHalfDeg: 22, beamRange: 13 },
+  // v1.1: BARRA DE DETECÇÃO (estilo Far Cry). Cada jogador tem um medidor 0..1 no servidor que enche enquanto ela o vê
+  // se mexer e esvazia devagar quando não vê. Só ao encher (1) ela detecta/persegue. taxa/s = (base + near·k²)·fator,
+  // k = 1 − dist/alcance; fator ∝ velocidade do corpo (agachado menor); feixe da lanterna nela acelera; colado = quase instantâneo.
+  suspicion: { base: 0.22, near: 3.2, speedK: 0.3, speedMin: 0.45, crouchMul: 0.75, beamMul: 1.6, beamAdd: 0.6, closeDist: 2.4, closeRate: 6,
+    holdTime: 1.2, drain: 0.14, drainInView: 0.07, stalkAt: 0.55 },
   hearingThreshold: 1.0,          // percebe se distância <= alcance efetivo
   wallAtten: 0.45, doorAtten: 0.6, tallAtten: 0.85, levelAtten: 0.4,
   searchTime: [4, 7],
@@ -145,13 +154,15 @@ export const LIGHTING = {
   // lanterna: luz principal, mais realista e fraca
   flashlight: {
     color: 0xffd6a0,                    // ~3500 K (quente, levemente amarelada)
-    intensity: 130,                     // candela (decaimento físico)
-    distance: 26, decay: 2,             // vai longe, mas fraca
-    angle: 0.36, penumbra: 0.8,         // penumbra macia; o "hotspot" vem do mapa de luz (cookie) quando há sombra
+    // v1.1: bem mais forte — ilumina um corredor longo de ponta a ponta, mas com queda suave (decay 1,7) e penumbra macia
+    intensity: 800,                     // candela
+    distance: 42, decay: 1.7,
+    angle: 0.40, penumbra: 0.65,        // penumbra macia; o "hotspot" vem do mapa de luz (cookie) quando há sombra
+    fogMul: 0.45,                       // com a lanterna ligada a névoa escura fica mais rala (o facho "abre" o escuro)
     nearDim: 1.5,                       // < 1,5 m de uma superfície: reduz ∝ d² (já existia)
     flickerEvery: [25, 70],             // s entre engasgos raros
     flickerDur: [0.08, 0.35],
-    beamStrength: 0.032, beamColor: 0xffe2b8,
-    remoteIntensity: 85,
+    beamStrength: 0.04, beamColor: 0xffe2b8,
+    remoteIntensity: 300,
   },
 };

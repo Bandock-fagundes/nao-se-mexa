@@ -71,3 +71,10 @@ export function strafe(m, id, speed = 1.6, amp = 0.5, extra = {}) {
   // anda de um lado para o outro no lugar (movimento real do corpo)
   return (t, dt) => stepPlayer(m, id, 0, Math.sin(t * speed / amp) * speed, dt, extra);
 }
+// v1.1: com a barra de detecção, a criatura só percebe quando o medidor enche. Avança até ela entrar em
+// alerta/perseguição (ou acabar o tempo) — devolve o tempo gasto.
+export function runUntilAlert(m, maxSeconds, mover) {
+  const dt = 0.05; let t = 0;
+  while (t < maxSeconds && !['alert', 'chase', 'attack', 'kill'].includes(m.creature.state)) { if (mover) mover(m.t, dt); m.tick(dt); t += dt; }
+  return t;
+}

@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeMatch, clearCorridor, run, strafe } from './helpers.js';
+import { runUntilAlert } from './helpers.js';
 import { Match } from '../server/match.js';
 import { AI, CREATURE } from '../shared/config.js';
 
@@ -12,7 +13,8 @@ test('IA v2: viu alguém se mexer MUITO longe → vai andando na direção (não
   const c = clearCorridor(m, 1, 30);
   m.debugPlaceCreature(c.x0, c.z, c.L, Math.PI / 2);
   m.debugPlacePlayer('p1', c.x0 + AI.stalkRange + 3, c.z, c.L);
-  run(m, 0.6, strafe(m, 'p1'));
+  // v1.1: de longe a barra enche devagar; ao passar da metade ela desconfia e vem andando
+  { const mv = strafe(m, 'p1'); for (let k = 0; k < 120 && m.creature.state !== 'stalk'; k++) run(m, 0.05, mv); }
   assert.equal(m.creature.state, 'stalk', 'aproximando-se: ' + m.creature.state);
   // parado: ela segue até o ponto visto, devagar, e não persegue
   let maxSp = 0, chased = false;
@@ -22,8 +24,8 @@ test('IA v2: viu alguém se mexer MUITO longe → vai andando na direção (não
   // se o jogador volta a se mexer quando ela já está mais perto → percebe e persegue
   const m2 = makeMatch(1, SEED);
   m2.debugPlaceCreature(c.x0, c.z, c.L, Math.PI / 2);
-  m2.debugPlacePlayer('p1', c.x0 + 8, c.z, c.L);
-  run(m2, 1.2, strafe(m2, 'p1'));
+  m2.debugPlacePlayer('p1', c.x0 + 5, c.z, c.L);
+  runUntilAlert(m2, 4, strafe(m2, 'p1'));
   assert.ok(['alert', 'chase'].includes(m2.creature.state), 'perto: alerta/perseguição (' + m2.creature.state + ')');
 });
 

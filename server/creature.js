@@ -21,7 +21,7 @@ export class Creature {
     this.state = 'idle'; this.stateT = 0; this.anim = 'idle'; this.animT = 0;
     this.speed = 0; this.path = null; this.pathIdx = 0; this.goal = null; this.repathT = 0;
     this.stuckT = 0; this.stuckRef = { x: this.x, z: this.z }; this.repathFails = 0;
-    this.target = null; this.lastKnown = null; this.lastSeenT = -1e9; this.detectT = new Map(); this.losLost = new Map();
+    this.target = null; this.lastKnown = null; this.lastSeenT = -1e9; this.detectT = new Map(); this.losLost = new Map(); this.sus = new Map();
     this.invest = null; this.lastSound = null; this.lastInvestigated = null;
     this.pendingSounds = [];
     this.nextSniffT = match.phaseCfg.smell ? match.t + match.rng.float(...AI.sniffInterval) : Infinity;
@@ -56,13 +56,32 @@ export class Creature {
   // -------- sentidos --------
   senseVision() {
     const m = this.m, t = m.t;
-    let tracked = [], fresh = [], light = null;
+    let tracked = [], fresh = [], light = null, suspect = null;
+    const dtv = AI.visionTick, S = AI.suspicion;
     for (const p of m.players.values()) {
       const focused = this.state === 'chase' && this.target === p.id;
       const v = visionCheck(m, this, p, { focused });
-      let detected = v.visible && v.moving;
-      if (v.beamOnCreature && v.inFov && v.los && v.moving && v.dist <= AI.flashlight.beamRange) detected = true;
+      let watching = v.visible && v.moving;
+      if (v.beamOnCreature && v.inFov && v.los && v.moving && v.dist <= AI.flashlight.beamRange) watching = true;
+      // v1.1: medidor de suspeita (barra de detecção) — enche enquanto ela vê o jogador se mexer
+      let su = this.sus.get(p.id);
+      if (!su) { su = { v: 0, seenT: -1e9, gain: 0 }; this.sus.set(p.id, su); }
+      su.gain = 0;
+      if (!p.alive || p.escaped || !p.connected) su.v = 0;
+      else if (watching) {
+        const k = Math.max(0, Math.min(1, 1 - v.dist / (v.range || 10)));
+        let rate = S.base + S.near * k * k;
+        let f = Math.max(S.speedMin, Math.min(2.0, S.speedMin + (p.speed || 0) * S.speedK));
+        if (p.crouch) f *= S.crouchMul;
+        if (v.beamOnCreature) rate = rate * S.beamMul + S.beamAdd;
+        rate *= f;
+        if (v.dist < S.closeDist) rate = Math.max(rate, S.closeRate);
+        if (focused || this.detectT.has(p.id) && t - this.detectT.get(p.id) < AI.detectionMemory) rate = Math.max(rate, 3); // já percebido: mantém cheio
+        su.gain = rate; su.v = Math.min(1, su.v + rate * dtv); su.seenT = t;
+      } else if (t - su.seenT > S.holdTime) su.v = Math.max(0, su.v - (v.visible ? S.drainInView : S.drain) * dtv);
+      const detected = watching && su.v >= 1;
       if (detected) { this.detectT.set(p.id, t); fresh.push({ p, v }); }
+      else if (watching && su.v >= S.stalkAt && (!suspect || su.v > suspect.su.v)) suspect = { p, v, su };
       // quebrou a linha de visão por ~1 s: a memória da detecção some — um jogador PARADO
       // não é "readquirido" ao reaparecer; só volta a ser visto se se mexer
       if (!v.los) {
@@ -92,6 +111,8 @@ export class Creature {
       this.enterAlert(o.p, o.v.beamOnCreature);
       return;
     }
+    // v1.1: barra passou da metade: ela desconfia — vira e vem andando na direção (ainda não persegue)
+    if (suspect && !['kill', 'hold', 'freeze'].includes(this.state)) { this.enterStalk(suspect.p); return; }
     if (light && !['hear', 'investigate'].includes(this.state)) {
       // percebe a luz, mas não o jogador parado: investiga a região aproximada
       this.lightSeen = { t, x: light.p.x, z: light.p.z };
@@ -812,6 +833,8 @@ export class Creature {
     const p = this.m.phaseCfg;
     return { visao: p.vision, audicao: p.hearing, olfato: p.smell };
   }
+  // v1.1: valor da barra de detecção de um jogador (0..1) e se está subindo agora
+  susOf(pid) { const su = this.sus.get(pid); return su ? { v: su.v, up: su.gain > 0 } : { v: 0, up: false }; }
   snapshot() {
     return {
       x: +this.x.toFixed(3), y: +this.y.toFixed(3), z: +this.z.toFixed(3), level: this.level,

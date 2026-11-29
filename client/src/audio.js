@@ -184,6 +184,24 @@ export class AudioEngine {
       case 'ui_hover': this.noise(this.white, t, 0.018, d, { f: 3800, q: 4, gain: 0.05 * v, a: 0.001 }); this.tone(t, 0.04, d, { f: 1480, gain: 0.012 * v, a: 0.001 }); break;
       case 'stinger': {
         if (this.music && this.music.ready) { this.music.stinger(opts.volume && opts.volume < 0.75 ? 'lose' : 'death'); break; } const g = this.ctx.createGain(); g.connect(d); for (const f of [61, 65.4, 92.5, 138.6]) this.tone(t, 2.5, g, { f, type: 'sawtooth', gain: 0.08 * v, a: 0.02 }); this.noise(this.white, t, 1.5, d, { f: 3000, f2: 300, gain: 0.3 * v }); break; }
+      // v1.1: apagão entre fases — a energia cai (zumbido elétrico que despenca + estalo + pancada grave)
+      case 'power_down': {
+        const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(120, t); o.frequency.exponentialRampToValueAtTime(18, t + 1.6);
+        const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(2400, t); lp.frequency.exponentialRampToValueAtTime(120, t + 1.6);
+        const g = c.createGain(); this.env(g.gain, t, 0.01, 0.35 * v, 1.6); o.connect(lp); lp.connect(g); g.connect(d); o.start(t); o.stop(t + 1.7);
+        for (let i = 0; i < 5; i++) this.noise(this.white, t + i * (0.07 + r() * 0.09), 0.03, d, { f: 2500 + r() * 2000, q: 2, gain: 0.5 * v });
+        this.noise(this.brown, t + 0.9, 0.9, d, { type: 'lowpass', f: 180, gain: 1.3 * v });
+        this.tone(t + 0.9, 1.4, d, { f: 42, f2: 26, gain: 0.9 * v });
+        break;
+      }
+      // v1.1: impacto do cartão de fase (drone dissonante que cresce e some)
+      case 'phase_hit': {
+        const g = c.createGain(); g.connect(d); const ds = c.createWaveShaper(); ds.curve = this.dist.curve; const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(300, t); lp.frequency.exponentialRampToValueAtTime(1800, t + 1.2); lp.frequency.exponentialRampToValueAtTime(200, t + 3.5); ds.connect(lp); lp.connect(g);
+        for (const f of [36.7, 38.9, 55, 77.8, 110.4]) { const os = c.createOscillator(); os.type = 'sawtooth'; os.frequency.value = f; const og = c.createGain(); og.gain.value = 0.18; os.connect(og); og.connect(ds); os.start(t); os.stop(t + 3.8); }
+        this.env(g.gain, t, 0.6, 0.5 * v, 3.0);
+        this.noise(this.white, t, 2.5, d, { f: 5000, f2: 800, q: 0.7, gain: 0.12 * v, a: 0.8 });
+        break;
+      }
       case 'win': if (this.music && this.music.ready) { this.music.stinger('win'); break; } for (let i = 0; i < 4; i++) this.tone(t + i * 0.25, 1.5, d, { f: [261, 329, 392, 523][i], gain: 0.12 * v, type: 'triangle', a: 0.05 }); break;
     }
   }

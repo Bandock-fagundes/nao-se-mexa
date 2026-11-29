@@ -24,5 +24,5 @@ test('luzes: ~35–50% dos cômodos iluminados, lareira acesa, luminárias mais 
   const frac = litRooms / rooms;
   assert.ok(frac > 0.2 && frac < 0.5, 'fração de luminárias acesas ' + frac.toFixed(2));
   assert.ok(LIGHTING.lampRoomKeep >= 0.35 && LIGHTING.lampRoomKeep <= 0.5);
-  assert.ok(LIGHTING.flashlight.decay === 2 && LIGHTING.flashlight.nearDim === 1.5);
+  assert.ok(LIGHTING.flashlight.decay >= 1.5 && LIGHTING.flashlight.decay <= 2 && LIGHTING.flashlight.nearDim === 1.5); // v1.1: queda suave (1,7), ainda realista
 });

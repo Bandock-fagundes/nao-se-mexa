@@ -1,12 +1,13 @@
 {
   "name": "nao-se-mexa",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "NÃO SE MEXA! — jogo 3D multiplayer de terror e sobrevivência no navegador",
   "type": "module",
   "private": true,
   "engines": { "node": ">=18" },
   "scripts": {
-    "build": "vite build",
+    "build": "node scripts/gen-manifest.mjs && vite build",
+    "build:itch": "node scripts/build-itch.mjs",
     "start": "node server/index.js",
     "dev": "vite build && node server/index.js",
     "test": "node --test test/*.test.js",

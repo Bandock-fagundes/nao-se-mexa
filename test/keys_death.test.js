@@ -90,6 +90,9 @@ test('Saída: precisa de 3 chaves depositadas por qualquer jogador, em parcelas 
   m.debugPlacePlayer('p1', e.x, e.z + 1.2, 1);
   r = m.interact('p1', { kind: 'exit', id: 0 });
   assert.ok(r.ok); assert.equal(m.deposited, 2); assert.equal(m.exitOpen, false, 'só 2 de 3');
+  // v1.1: cada chave colocada avança a fase (2 de uma vez → fase 3) com um apagão que congela a partida
+  assert.equal(m.phase, 3); assert.ok(m.pre && m.pre.blackout);
+  run(m, 5.2);
   assert.equal(m.carriedBy('p1'), 0);
   m.debugPlacePlayer('p2', e.x + 0.3, e.z + 1.2, 1);
   r = m.interact('p2', { kind: 'exit', id: 0 });

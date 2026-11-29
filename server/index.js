@@ -34,7 +34,7 @@ export function createGameServer({ port = 0, host, dist = DIST, tickMs = 50, hea
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname === '/health') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }); // v1.1: build do itch.io acorda o servidor
       return res.end(JSON.stringify({ ok: true, rooms: manager.rooms.size, players: manager.activePlayers, genVersion: GEN_VERSION, uptime: Math.round(process.uptime()) }));
     }
     if (url.pathname === '/eva' || url.pathname.startsWith('/eva/')) return serveEva(url, res);
@@ -52,6 +52,7 @@ export function createGameServer({ port = 0, host, dist = DIST, tickMs = 50, hea
       });
     });
   });
+  // v1.1: sem checagem de Origin de propósito — o build do itch.io (*.itch.zone) e o app de PC conectam de outra origem
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
   wss.on('connection', (ws) => {
     const conn = { ws, room: null, pid: null, alive: true };

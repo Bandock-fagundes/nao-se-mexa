@@ -197,6 +197,14 @@ export class Music {
     this.lfo(L, 7.3, 0.5, trem.gain);
     for (const [f, d] of [[880, 0], [932.3, -4], [1244.5, 5]]) this.osc(L, 'sawtooth', f, hbp, d);
     L.pulseNext = this.now + 1;
+    // v1.1: camada de PAVOR (cresce a cada fase): dois serrotes graves quase iguais (batimento lento), filtrados,
+    // "respirando" num LFO lento + um apito agudo vítreo bem baixo. Mais inchaços/raspas ocasionais no agendador.
+    L.dread = this.gain(0.0, L.wetBus); const dlp = this.filt('lowpass', 95, 1.2); dlp.connect(L.dread);
+    for (const [f, d] of [[36.7, 0], [37.6, 0], [55.1, -7]]) this.osc(L, 'sawtooth', f, dlp, d);
+    const breathe = this.gain(0.6, null); dlp.disconnect(); dlp.connect(breathe); breathe.connect(L.dread); this.lfo(L, 0.09, 0.4, breathe.gain);
+    L.glass = this.gain(0.0, L.wetBus); const gbp = this.filt('bandpass', 2600, 9); gbp.connect(L.glass);
+    this.osc(L, 'sine', 2593, gbp); this.osc(L, 'sine', 2611, gbp); this.lfo(L, 0.05, 0.004, L.glass.gain);
+    L.swellNext = this.now + 8 + Math.random() * 8;
     void c;
   }
   applyTension(L, dt) {
@@ -206,6 +214,8 @@ export class Music {
     L.mid.gain.setTargetAtTime(0.012 + 0.07 * k * k, t, 0.3);
     L.midF.frequency.setTargetAtTime(180 + 1700 * k * k, t, 0.4);
     L.hi.gain.setTargetAtTime(k > 0.45 ? 0.045 * Math.pow((k - 0.45) / 0.55, 1.5) : 0, t, 0.4);
+    const dr = this.dread ?? 0.3;
+    if (L.dread) { L.dread.gain.setTargetAtTime(0.06 + 0.10 * dr + 0.06 * k, t, 0.8); L.glass.gain.setTargetAtTime(0.004 + 0.008 * dr, t, 1.5); }
   }
 
   // ---------------- agendador ----------------
@@ -259,6 +269,23 @@ export class Music {
         o.connect(g); g.connect(L.bus); o.start(t); o.stop(t + 0.4);
         L.pulseNext = t + (1.15 - 0.55 * k);
       } else if (k <= 0.55) L.pulseNext = Math.max(L.pulseNext, now);
+      // v1.1: inchaço de pavor (ruído que sobe e corta seco) ou raspa metálica distante, de tempos em tempos
+      if (L.swellNext < ahead) {
+        const t = Math.max(L.swellNext, now + 0.02), dr = this.dread ?? 0.3;
+        if (Math.random() < 0.6) {
+          const n = this.c.createBufferSource(); n.buffer = this.e.pink; const f = this.filt('bandpass', 200, 1.2); f.frequency.setValueAtTime(200, t); f.frequency.exponentialRampToValueAtTime(2400, t + 3.2);
+          const g = this.c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.10 + 0.08 * dr, t + 3.2); g.gain.linearRampToValueAtTime(0.0001, t + 3.28);
+          n.connect(f); f.connect(g); g.connect(L.wetBus); n.start(t, Math.random()); n.stop(t + 3.4);
+          const o = this.c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(55, t); o.frequency.exponentialRampToValueAtTime(58.3, t + 3.2);
+          const og = this.c.createGain(); og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.05 + 0.04 * dr, t + 3.2); og.gain.linearRampToValueAtTime(0.0001, t + 3.28);
+          const ol = this.filt('lowpass', 400); o.connect(ol); ol.connect(og); og.connect(L.bus); o.start(t); o.stop(t + 3.4);
+        } else {
+          const o = this.c.createOscillator(); o.type = 'sawtooth'; const f0 = 300 + Math.random() * 400; o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f0 * (0.7 + Math.random() * 0.2), t + 2.2);
+          const bp = this.filt('bandpass', 1700, 14); const g = this.c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.03 + 0.02 * dr, t + 0.4); g.gain.exponentialRampToValueAtTime(0.0001, t + 2.4);
+          o.connect(bp); bp.connect(g); g.connect(L.wetBus); o.start(t); o.stop(t + 2.5);
+        }
+        L.swellNext = t + (22 - 10 * dr) + Math.random() * 12;
+      }
       // notas raras e frias quando calmo
       if (L.next < ahead) { const t = L.next; if (k < 0.4 && Math.random() < 0.5) { const n = [45, 46, 51, 44, 57][Math.floor(Math.random() * 5)]; this.piano(t, A(n), 0.04, L.wetBus); if (Math.random() < 0.4) this.piano(t + 0.9, A(n + 1), 0.025, L.wetBus); } // notas graves e 2ª menor
         else if (k < 0.4 && Math.random() < 0.3) this.bell(t, A(84) * (1 + (Math.random() - 0.5) * 0.02), 0.006, L.wetBus, 4); // caixinha de música desafinada, bem longe

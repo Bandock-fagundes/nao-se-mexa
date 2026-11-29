@@ -39,12 +39,12 @@
           <button class="mi" data-go="tutorial"><span>Tutorial</span></button>
           <button class="mi" data-go="settings"><span>Configurações</span></button>
           <button class="mi" data-go="credits"><span>Créditos</span></button>
-          <a class="btn ghost mi mi-small mi-test" href="/testar"><span>TESTAR JOGO</span></a>
+          <a class="btn ghost mi mi-small mi-dl hidden" id="btnDownload" href="#" rel="noopener"><span>⬇ Baixar para PC (Windows)</span></a>
           <button data-action="home" class="ghost mi mi-small"><span>Voltar à tela inicial</span></button>
         </nav>
         <div id="stats" class="stats"></div>
       </div>
-      <div class="menu-corner"><b>BETA</b> · v0.8</div>
+      <div class="menu-corner" id="menuCorner"><b>BETA</b> · v1.1.0</div>
       <div class="menu-sound" id="menuSound">♪ toque em qualquer lugar para ouvir a música</div>
     </section>
     <!-- ===== SELEÇÃO DE MODO ===== -->
@@ -66,6 +66,19 @@
           </div>
         </div>
         <p class="hint phase-note">A partida sempre começa na <b>Fase 1 — ele vê</b>. Escapem para chegar à Fase 2 (ele ouve) e à Fase 3 (ele sente seu cheiro).</p>
+        <!-- v9b-pc: escolha de servidor do multiplayer — só aparece no app de PC (window.desktop); o site não muda -->
+        <div class="desk-net hidden" id="deskNet">
+          <h3>SERVIDOR DO MULTIPLAYER</h3>
+          <div class="seg" id="deskNetSeg">
+            <button data-net="local">Local (este PC)</button>
+            <button data-net="online">Online (nao-se-mexa-krxo.onrender.com)</button>
+            <button data-net="lan">Hospedar na rede local</button>
+            <button data-net="ip">Entrar por IP</button>
+          </div>
+          <div class="desk-ip hidden" id="deskIpRow"><input id="deskIp" placeholder="ex.: 192.168.0.10:7777" spellcheck="false" autocomplete="off" /></div>
+          <p class="hint" id="deskNetInfo"></p>
+          <p class="hint">O modo <b>Solo</b> sempre roda neste PC e funciona sem internet.</p>
+        </div>
         <div class="mode-grid">
           <div class="card"><h3>Solo</h3><p>Você sozinho contra a criatura.</p><button id="btnSolo">Começar solo</button></div>
           <div class="card"><h3>Criar sala</h3><p>Gere um código e convide até 3 amigos.</p><button id="btnCreate">Criar sala multiplayer</button></div>
@@ -124,6 +137,7 @@
         <label class="field">Campo de visão <span id="vFov"></span><input type="range" id="setFov" min="60" max="95" step="1" /></label>
         <label class="check"><input type="checkbox" id="setInvert" /> Inverter eixo vertical</label>
         <button id="btnTestSound">Testar som</button>
+        <div class="set-extra"><button class="ghost small" id="btnSetCredits" data-go="credits">Créditos</button> <button class="ghost small" id="btnTestGame">Testar jogo</button></div>
         <button class="ghost" id="settingsBack">Voltar</button>
       </div>
     </section>
@@ -140,8 +154,10 @@
           <li><kbd>Ctrl</kbd> segurar para agachar · <kbd>C</kbd> alterna agachar (use C se o navegador fechar a aba com Ctrl+W)</li>
           <li><kbd>Espaço</kbd> pular · <kbd>E</kbd> interagir · <kbd>F</kbd> lanterna liga/desliga · <kbd>Esc</kbd> pausa (o mundo continua!)</li>
         </ul>
-        <h3>As três fases</h3>
-        <p><b>Fase 1 — A criatura vê.</b> Ela só percebe quem <b>se move</b> dentro do campo de visão (~100°, até 18 m, sem atravessar paredes). Parado, você não é detectado — a não ser que ela já tenha te visto se movendo há pouco. Vista de muito longe, ela vem andando devagar na sua direção. Os sons ainda não importam.</p>
+        <h3>As três fases (na mesma partida)</h3>
+        <p>Cada chave colocada na porta de saída <b>apaga as luzes da casa para todos</b> e a criatura ganha um sentido novo. A 3ª chave abre a porta: fuja!</p>
+        <p><b>Barra de detecção:</b> o olho no alto da tela enche (branco → vermelho) enquanto ela te vê se mexer — mais rápido perto, correndo ou com a lanterna nela. Pare e ela esvazia devagar. Se encher, ela te persegue.</p>
+        <p><b>Fase 1 — A criatura vê.</b> Ela só percebe quem <b>se move</b> dentro do campo de visão (~80°, até ~11 m, sem atravessar paredes). Parado, você não é detectado — a não ser que ela já tenha te visto se movendo há pouco. Vista de muito longe, ela vem andando devagar na sua direção. Os sons ainda não importam.</p>
         <p><b>Fase 2 — A criatura escuta.</b> Ela ouve conforme o nível do barulho (veja acima). Se o som for longe, ela <b>corre</b>; perto, desacelera, vai à origem <i>aproximada</i>, circula e confere os cômodos vizinhos.</p>
         <p><b>Fase 3 — A criatura fareja.</b> A cada 20–30 s ela para e fareja. Você deixa rastros de cheiro que enfraquecem com o tempo. Ela segue a trilha até onde ela termina e procura com os olhos.</p>
         <h3>A lanterna</h3>
@@ -154,10 +170,11 @@
       <div class="panel text">
         <h2>Créditos</h2>
         <p><b>NÃO SE MEXA!</b> — jogo de terror cooperativo para navegador.</p>
-        <p>Concepção e direção: Gabriel Bandock Fagundes.</p>
-        <p>Desenvolvimento, modelos 3D procedurais, IA, áudio sintetizado e rede: construído com a Hark.</p>
-        <p>Tecnologias: Three.js (renderização), Web Audio API (som posicional), WebSockets / ws (multiplayer), Node.js (servidor autoritativo), Vite.</p>
-        <p>Todos os modelos, texturas e sons são gerados por código — nenhum recurso externo é baixado.</p>
+        <p><b>Direção criativa, conceito, história, personagens, mecânicas e decisões de design:</b> Gabriel (Bandock).</p>
+        <p><b>Programação, gráficos procedurais, áudio procedural e build:</b> produzidos com auxílio de IA (Hark), sob a direção do Gabriel.</p>
+        <p>Bibliotecas de terceiros: three.js (MIT) · ws (MIT) · Vite (MIT) · Electron (MIT) · electron-builder (MIT) · NSIS (zlib). Fontes nas artes do instalador: Creepster, IM Fell English SC e Cinzel (SIL OFL 1.1), Special Elite (Apache 2.0). O jogo em si usa só fontes do sistema.</p>
+        <p>Modelos, texturas, música e efeitos sonoros do jogo são gerados por código — nenhum recurso de terceiros é baixado ou embutido.</p>
+        <p class="credits-actions"><button id="btnOfficialFiles">Arquivos oficiais do jogo</button> <a class="btn ghost small" href="THIRD_PARTY_LICENSES.md" target="_blank" rel="noopener">Licenças de terceiros</a></p>
         <button class="ghost" data-go="menu">Voltar</button>
       </div>
     </section>
@@ -214,8 +231,17 @@
       <div id="reader" class="hidden"><div class="rd-paper"><div class="rd-title"></div><img class="rd-img" alt=""><div class="rd-text"></div><div class="rd-hint">[E] fechar · afaste-se para largar</div></div></div>
       <div id="spec" class="hidden"></div>
       <div id="vignette"></div>
+      <!-- v1.1: cartão de controles (aparece no início; H mostra/esconde) -->
+      <div id="controlsCard" class="hidden"><b>CONTROLES</b>
+        <div><kbd>W A S D</kbd> andar · <kbd>Mouse</kbd> olhar</div><div><kbd>Shift</kbd> correr · <kbd>C</kbd> agachar · <kbd>Espaço</kbd> pular</div>
+        <div><kbd>E</kbd> abrir / pegar / ler · <kbd>F</kbd> lanterna</div><div><kbd>Esc</kbd> pausa · <kbd>H</kbd> esconder esta ajuda</div>
+        <p>Ache as 3 chaves e coloque na porta de saída. A barra com o olho mostra quanto ela já te viu: se encher, ela vem.</p></div>
     </div>
     <div id="clickToPlay" class="overlay hidden"><div><h2>Clique para jogar</h2><p>W A S D andar · Mouse olhar · Shift correr · Ctrl/C agachar · E interagir · F lanterna · Esc pausa</p></div></div>
+    <!-- v1.1: servidor online acordando (página fora do servidor do jogo, ex.: itch.io) -->
+    <div id="srvWake" class="overlay hidden"><div><div class="spinner"></div><h2>Acordando o servidor…</h2><p class="hint">(até 1 min na primeira vez)</p><p class="hint" id="srvWakeTry"></p></div></div>
+    <!-- v1.1: modal genérico (confirmações) -->
+    <div id="modal" class="overlay hidden"><div class="panel modal-box"><h2 id="modalTitle"></h2><p id="modalText"></p><div class="row" id="modalBtns"></div></div></div>
     <div id="pause" class="overlay hidden"><div class="panel"><h2>Pausa</h2><p class="hint">O mundo compartilhado continua — a criatura não para.</p><button id="btnResume" class="primary">Continuar</button><button id="btnPauseSettings">Configurações</button><button id="btnQuit" class="ghost">Sair da partida</button></div></div>
     <div id="death" class="overlay red hidden"><div><h1 class="big">VOCÊ FOI ENCONTRADO</h1><p id="deathInfo"></p><button id="btnSpectate" class="primary">Observar sobreviventes</button><button id="btnDeathMenu" class="ghost">Voltar ao menu</button></div></div>
     <div id="escaped" class="overlay hidden"><div><h1 class="big">VOCÊ ESCAPOU</h1><p>Aguardando o resultado dos colegas…</p><button id="btnEscSpectate" class="primary">Observar colegas</button></div></div>

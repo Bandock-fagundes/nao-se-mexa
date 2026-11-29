@@ -1,0 +1,104 @@
+{
+  "name": "nao-se-mexa-desktop",
+  "productName": "NÃO SE MEXA!",
+  "version": "1.1.0",
+  "description": "NÃO SE MEXA! — versão para PC",
+  "author": {
+    "name": "NÃO SE MEXA! Jogos",
+    "url": "https://nao-se-mexa-krxo.onrender.com"
+  },
+  "license": "UNLICENSED",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "scripts": {
+    "stage": "node scripts/stage.mjs",
+    "start": "npm run stage && electron .",
+    "dist:win": "npm run stage && node scripts/build-win.mjs",
+    "dist:linux": "npm run stage && electron-builder --linux AppImage --x64 --publish never",
+    "release": "node scripts/release.mjs",
+    "postinstall": "node node_modules/electron/install.js",
+    "dist:mac": "npm run stage && electron-builder --mac zip --x64 --publish never"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "electron": "45.4.1",
+    "electron-builder": "26.18.0",
+    "resedit": "3.1.1"
+  },
+  "build": {
+    "appId": "com.naosemexa.game",
+    "copyright": "© 2026 NÃO SE MEXA! Jogos",
+    "directories": {
+      "output": "../dist-desktop",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.cjs",
+      "package.json",
+      "build/icon.png",
+      "build/icon.ico",
+      "game/**/*",
+      "!game/**/*.map"
+    ],
+    "asar": true,
+    "compression": "normal",
+    "win": {
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "executableName": "NaoSeMexa",
+      "legalTrademarks": "NÃO SE MEXA!",
+      "signtoolOptions": {
+        "publisherName": [
+          "NÃO SE MEXA! Jogos"
+        ]
+      }
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icons",
+      "category": "Game",
+      "executableName": "naosemexa",
+      "artifactName": "NaoSeMexa-${version}.${ext}",
+      "synopsis": "Jogo de terror e sobrevivência",
+      "desktop": {
+        "entry": {
+          "Name": "NÃO SE MEXA!",
+          "Comment": "Jogo de terror e sobrevivência"
+        }
+      }
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.games",
+      "artifactName": "NaoSeMexa-${version}-mac-${arch}.${ext}"
+    }
+  },
+  "desktopName": "naosemexa.desktop",
+  "homepage": "https://nao-se-mexa-krxo.onrender.com"
+}

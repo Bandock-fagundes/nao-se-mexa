@@ -8,14 +8,19 @@ import { Game } from './game.js';
 import { runIntro, shouldShowIntro } from './intro.js';
 import { LoadingScreen, nextPaint } from './loading.js';
 import { WakeScene } from './wakeup.js';
+import { Blackout } from './blackout.js';
+import { FilesOverlay } from './files.js';
 import { generateMansion, validateMap } from '../../shared/mapgen.js';
-import { PHASES, W, D, T, CELL } from '../../shared/config.js';
+import { PHASES, W, D, T, CELL, GEN_VERSION } from '../../shared/config.js';
 import { LOOK_COLORS, ACCESSORY_NAMES, sanitizeLook, defaultLook, lookHex } from '../../shared/look.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const params = new URLSearchParams(location.search);
-const isTest = location.pathname.startsWith('/testar');
+// v1.1: build "itch.io" (VITE_STANDALONE=1) ou página fora do servidor do jogo → servidor online, caminhos relativos, ?testar=1
+import { STANDALONE, ONLINE_SITE as ONLINE_SITE_URL, ONLINE_WS, DOWNLOAD_WIN } from './serverUrl.js';
+const isTest = location.pathname.startsWith('/testar') || new URLSearchParams(location.search).has('testar');
+const testUrl = () => STANDALONE ? '?testar=1' : '/testar';
 
 // ---------------- configurações e estatísticas ----------------
 // v4: dynRes (resolução dinâmica), fpsTarget (0 = sem limite), maxRes ('1080'|'1440'|'2160'|'native'), sharpness 0..1, showFps (painel F3)
@@ -110,7 +115,7 @@ document.addEventListener('click', (e) => {
 function overlay(id, on) { $('#' + id).classList.toggle('hidden', !on); }
 function hideOverlays() { for (const id of ['pause', 'death', 'escaped', 'end', 'reconnecting', 'disconnected', 'clickToPlay']) overlay(id, false); }
 $$('[data-go]').forEach(b => b.addEventListener('click', () => { app.audio.init(); app.audio.play('ui'); if (b.dataset.mode) app.modeHint = b.dataset.mode; show(b.dataset.go); }));
-$('[data-action=home]').addEventListener('click', () => { location.href = '/'; });
+$('[data-action=home]').addEventListener('click', () => { location.href = STANDALONE ? './' : '/'; });
 function renderStats() {
   const s = app.stats;
   const ph = s.phases || {};
@@ -162,16 +167,89 @@ renderLookUI();
 function segInit(sel, cb) { $$(sel + ' button').forEach(b => b.addEventListener('click', () => { $$(sel + ' button').forEach(x => x.classList.toggle('on', x === b)); cb(+b.dataset.phase); })); }
 // v3: sem seletor de fase para jogadores (sempre começa na Fase 1 e avança 1 → 2 → 3). Só a aba TESTAR JOGO escolhe.
 segInit('#tPhase', (p) => app.phase = p);
-async function ensureNet() { try { await app.net.connect(); return true; } catch { setErr('Não foi possível conectar ao servidor.'); return false; } }
+// ---------------- v9b-pc: app de PC (window.desktop vem do preload do Electron; no site não existe) ----------------
+const desk = window.desktop && window.desktop.isDesktop ? window.desktop : null;
+// v1.1: botão "Baixar para PC (Windows)" só na versão web (no app de PC não aparece)
+if (!desk) { const dl = $('#btnDownload'); if (dl) { dl.href = DOWNLOAD_WIN; dl.classList.remove('hidden'); } }
+const ONLINE_ADDR = ONLINE_WS; // v1.1: definido em client/src/serverUrl.js
+const ONLINE_SITE = ONLINE_SITE_URL;
+app.desk = { kind: 'local', ip: '', lan: null };
+function saveDesk() { localStorage.setItem('nsm_desk_net', JSON.stringify({ kind: app.desk.kind, ip: app.desk.ip })); }
+async function setDeskNet(kind) {
+  app.desk.kind = kind; saveDesk();
+  $$('#deskNetSeg button').forEach(b => b.classList.toggle('on', b.dataset.net === kind));
+  $('#deskIpRow').classList.toggle('hidden', kind !== 'ip');
+  const info = $('#deskNetInfo');
+  if (kind !== 'lan' && app.desk.lan) { app.desk.lan = null; desk.stopLan().catch(() => { }); }
+  if (kind === 'local') info.textContent = 'Salas neste PC (só quem está neste computador entra).';
+  else if (kind === 'online') info.textContent = 'Salas no servidor da internet — amigos entram pelo app ou pelo site. Se o servidor estiver dormindo, a primeira conexão pode levar até 1 minuto.';
+  else if (kind === 'ip') info.textContent = 'Digite o IP:porta que o anfitrião mostrou e entre com o código da sala.';
+  else if (kind === 'lan') {
+    info.textContent = 'Abrindo o servidor na rede local…';
+    try {
+      const r = await desk.hostLan();
+      app.desk.lan = r;
+      if (app.desk.kind !== 'lan') return;
+      const addrs = r.ips.length ? r.ips.map(ip => `<b class="addr">${ip}:${r.port}</b>`).join(' ou ') : `<b class="addr">porta ${r.port}</b> (nenhuma rede local encontrada)`;
+      info.innerHTML = `Este PC é o servidor. Crie a sala aqui; os amigos na mesma rede (Wi-Fi/cabo) escolhem <b>Entrar por IP</b>, digitam ${addrs} e o código da sala. Se o Windows perguntar, permita o acesso à rede.`;
+    } catch (e) { info.textContent = 'Não foi possível abrir o servidor na rede local: ' + (e && e.message || e); }
+  }
+}
+// endereço do servidor do multiplayer ('' = o servidor embutido neste PC). O Solo sempre usa o servidor deste PC (offline).
+function deskAddr(forSolo) {
+  if (!desk || forSolo) return '';
+  if (app.desk.kind === 'online') return ONLINE_ADDR;
+  if (app.desk.kind === 'ip') return app.desk.ip;
+  return ''; // local e "hospedar": o servidor embutido (a porta da rede local leva às mesmas salas)
+}
+if (desk) {
+  try { Object.assign(app.desk, JSON.parse(localStorage.getItem('nsm_desk_net') || '{}')); } catch { }
+  if (!['local', 'online', 'lan', 'ip'].includes(app.desk.kind)) app.desk.kind = 'local';
+  app.desk.lan = null;
+  document.title = `NÃO SE MEXA! — v${desk.version}`;
+  { const c = $('#menuCorner'); c.textContent = ''; const b = document.createElement('b'); b.textContent = 'PC'; c.append(b, ` · v${desk.version}`); }
+  $('#deskNet').classList.remove('hidden');
+  $('#deskIp').value = app.desk.ip || '';
+  $$('#deskNetSeg button').forEach(b => b.addEventListener('click', () => setDeskNet(b.dataset.net)));
+  $('#deskIp').addEventListener('input', () => { app.desk.ip = $('#deskIp').value.trim(); saveDesk(); });
+  setDeskNet(app.desk.kind);
+}
+async function wakeOnline() {
+  const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 75000);
+  try { await fetch(app.net.healthUrl, { cache: 'no-store', mode: 'no-cors', signal: ctl.signal }); } catch { } finally { clearTimeout(to); }
+}
+async function ensureNet(forSolo) {
+  if (desk) {
+    const addr = deskAddr(forSolo);
+    if (!forSolo && app.desk.kind === 'ip' && !addr) { setErr('Digite o IP:porta do anfitrião (ex.: 192.168.0.10:7777).'); return false; }
+    try { app.net.setServer(addr); } catch { setErr('Endereço inválido. Use IP:porta (ex.: 192.168.0.10:7777).'); return false; }
+    if (!forSolo && app.desk.kind === 'online' && app.net.state !== 'open') { setErr('Conectando ao servidor online (pode levar até 1 minuto se ele estiver dormindo)…'); await wakeOnline(); }
+  }
+  // v1.1: página fora do servidor do jogo (itch.io): o servidor online grátis pode estar dormindo — acorda e tenta de novo
+  if (!desk && app.net.remote && app.net.state !== 'open') {
+    setErr('Acordando o servidor… (até 1 min na primeira vez)'); overlay('srvWake', true);
+    try {
+      const t0 = performance.now(); wakeOnline();
+      for (let i = 0; performance.now() - t0 < 90000; i++) {
+        try { await app.net.connect(); setErr(''); return true; } catch { }
+        const el = document.getElementById('srvWakeTry'); if (el) el.textContent = `tentativa ${i + 2}… (${Math.round((performance.now() - t0) / 1000)} s)`;
+        await new Promise(r => setTimeout(r, 3000));
+      }
+    } finally { overlay('srvWake', false); }
+    setErr('O servidor não respondeu. Tente de novo em alguns segundos.'); return false;
+  }
+  try { await app.net.connect(); if (desk) setErr(''); return true; }
+  catch { setErr(desk && !forSolo && (app.desk.kind === 'online' || app.desk.kind === 'ip') ? 'Não foi possível conectar a esse servidor.' : 'Não foi possível conectar ao servidor.'); return false; }
+}
 function setErr(msg) { const el = app.screen === 'lobby' ? $('#lobbyErr') : app.screen === 'testar' ? $('#tErr') : $('#modeErr'); if (el) el.textContent = msg; else toast(msg, 'warn'); }
-$('#btnSolo').addEventListener('click', async () => { app.audio.init(); if (await ensureNet()) { app.testMode = false; app.phase = 1; app.net.send({ t: 'solo', name: myName(), ...lookMsg() }); show('loading'); } });
+$('#btnSolo').addEventListener('click', async () => { app.audio.init(); if (await ensureNet(true)) { app.testMode = false; app.phase = 1; app.net.send({ t: 'solo', name: myName(), ...lookMsg() }); show('loading'); } });
 $('#btnCreate').addEventListener('click', async () => { app.audio.init(); if (await ensureNet()) { app.testMode = false; app.phase = 1; app.net.send({ t: 'create', name: myName(), ...lookMsg() }); } });
 $('#btnJoin').addEventListener('click', async () => { app.audio.init(); const c = $('#joinCode').value.trim().toUpperCase(); if (c.length < 5) return setErr('Digite o código de 5 letras.'); if (await ensureNet()) { app.testMode = false; app.net.send({ t: 'join', code: c, name: myName(), ...lookMsg() }); } });
 // ---------------- TESTAR JOGO ----------------
-$('#tSolo').addEventListener('click', async () => { app.audio.init(); if (await ensureNet()) { app.testMode = true; app.diagOn = $('#tDiag').checked; app.net.send({ t: 'solo', name: myName(), ...lookMsg(), phase: app.phase, test: true, seed: $('#tSeed').value.trim() || undefined }); show('loading'); } });
+$('#tSolo').addEventListener('click', async () => { app.audio.init(); if (await ensureNet(true)) { app.testMode = true; app.diagOn = $('#tDiag').checked; app.net.send({ t: 'solo', name: myName(), ...lookMsg(), phase: app.phase, test: true, seed: $('#tSeed').value.trim() || undefined }); show('loading'); } });
 $('#tCreate').addEventListener('click', async () => { app.audio.init(); if (await ensureNet()) { app.testMode = true; app.diagOn = $('#tDiag').checked; app.net.send({ t: 'create', name: myName(), ...lookMsg(), phase: app.phase, test: true, seed: $('#tSeed').value.trim() || undefined }); } });
 $('#tJoin').addEventListener('click', async () => { app.audio.init(); const c = $('#tCode').value.trim().toUpperCase(); if (await ensureNet()) { app.testMode = true; app.diagOn = $('#tDiag').checked; app.net.send({ t: 'join', code: c, name: myName(), ...lookMsg() }); } });
-$('#tPlaySeed').addEventListener('click', async () => { app.audio.init(); if (!$('#tSeed').value.trim()) $('#tSeed').value = Math.random().toString(36).slice(2, 10); if (await ensureNet()) { app.testMode = true; app.diagOn = $('#tDiag').checked; app.net.send({ t: 'solo', name: myName(), ...lookMsg(), phase: app.phase, test: true, seed: $('#tSeed').value.trim() }); show('loading'); } });
+$('#tPlaySeed').addEventListener('click', async () => { app.audio.init(); if (!$('#tSeed').value.trim()) $('#tSeed').value = Math.random().toString(36).slice(2, 10); if (await ensureNet(true)) { app.testMode = true; app.diagOn = $('#tDiag').checked; app.net.send({ t: 'solo', name: myName(), ...lookMsg(), phase: app.phase, test: true, seed: $('#tSeed').value.trim() }); show('loading'); } });
 $('#tGen').addEventListener('click', () => {
   const seed = $('#tSeed').value.trim() || Math.random().toString(36).slice(2, 10);
   $('#tSeed').value = seed;
@@ -200,7 +278,14 @@ export function drawMap(cv, m, diag) {
 // ---------------- lobby ----------------
 $('#btnCopyCode').addEventListener('click', () => copy(app.room?.code, 'Código copiado!'));
 $('#btnShare').addEventListener('click', async () => {
-  const url = `${location.origin}/?sala=${app.room?.code}`;
+  if (desk) { // v9b-pc: o convite depende do servidor escolhido
+    const code = app.room?.code, k = app.desk.kind, lan = app.desk.lan;
+    if (k === 'online') return copy(`${ONLINE_SITE}/?sala=${code}`, 'Link de convite copiado (funciona no site e no app): ' + `${ONLINE_SITE}/?sala=${code}`);
+    if (k === 'lan' && lan && lan.ips.length) { const t = `NÃO SE MEXA! — Entrar por IP: ${lan.ips[0]}:${lan.port} · código ${code}`; return copy(t, 'Convite copiado: ' + t); }
+    if (k === 'ip' && app.desk.ip) { const t = `NÃO SE MEXA! — Entrar por IP: ${app.desk.ip} · código ${code}`; return copy(t, 'Convite copiado: ' + t); }
+    return copy(code, 'Código copiado!');
+  }
+  const url = `${STANDALONE ? ONLINE_SITE : location.origin}/?sala=${app.room?.code}`; // v1.1: no itch o convite abre o site
   if (navigator.share) { try { await navigator.share({ title: 'NÃO SE MEXA!', text: 'Entre na minha sala de NÃO SE MEXA!', url }); return; } catch { } }
   copy(url, 'Link de convite copiado: ' + url);
 });
@@ -262,19 +347,40 @@ function renderFps(dt) {
 }
 fpsBox();
 $('#btnTestSound').addEventListener('click', () => { app.audio.init(); app.audio.play('door_rusty', null); setTimeout(() => app.audio.play('cstep', null), 700); });
+// v1.1: modal simples de confirmação → Promise<id do botão | null>
+function modal(title, text, buttons) {
+  return new Promise((resolve) => {
+    $('#modalTitle').textContent = title; $('#modalText').textContent = text;
+    const box = $('#modalBtns'); box.innerHTML = '';
+    for (const b of buttons) { const el = document.createElement('button'); el.textContent = b.label; if (b.primary) el.className = 'primary'; else el.className = 'ghost'; el.onclick = () => { overlay('modal', false); resolve(b.id); }; box.appendChild(el); }
+    overlay('modal', true);
+  });
+}
+app.modal = modal;
+// v1.1: Créditos → "Arquivos oficiais do jogo" (explorador em tela cheia)
+app.files = new FilesOverlay(app);
+$('#btnOfficialFiles').addEventListener('click', () => app.files.open());
+// v1.1: "Testar jogo" saiu do menu principal e foi para Configurações, com aviso de versão beta
+$('#btnTestGame').addEventListener('click', async () => {
+  const r = await modal('Testar jogo', 'Esta opção está disponível apenas para a versão beta. Você está prestes a jogar a versão de teste: nada conta para progresso ou recompensas, serve só para testar as mecânicas.', [{ id: 'no', label: 'Cancelar' }, { id: 'go', label: 'Jogar teste', primary: true }]);
+  if (r === 'go') location.href = testUrl();
+});
 $('#settingsBack').addEventListener('click', () => { if (app.fromPause) { app.fromPause = false; show(null); overlay('pause', true); } else show('menu'); });
 // ---------------- rede ----------------
 const net = app.net;
 net.on('joined', (m) => {
   app.myId = m.id; app.room = m.room;
-  sessionStorage.setItem('nsm_session', JSON.stringify({ code: m.code, token: m.token }));
+  sessionStorage.setItem('nsm_session', JSON.stringify({ code: m.code, token: m.token, ...(desk ? { url: app.net.url } : {}) }));
   if (!m.resumed && !m.room.solo && m.room.state === 'lobby') { show('lobby'); renderLobby(); }
 });
 net.on('room', (m) => { app.room = m.room; if (app.screen === 'lobby') renderLobby(); if (app.game) app.game.roomInfo = m.room; if (app.screen === 'lobby' && m.room.state === 'playing' && !app.game) { /* aguardando start */ } });
 net.on('error', (m) => setErr(m.msg));
+// v9b-pc: aviso quando o servidor escolhido roda outra versão do gerador de mapas (ex.: online desatualizado)
+net.on('hello', (m) => { if (desk && m.genVersion !== GEN_VERSION) toast('Atenção: este servidor está em outra versão do jogo — o mapa pode não bater. Prefira um servidor com a mesma versão.', 'warn'); });
 net.on('host', (m) => toast(m.id === app.myId ? 'Você agora é o anfitrião da sala.' : `${m.name} agora é o anfitrião.`, 'info'));
 net.on('start', (m) => startGame(m));
 net.on('s', (m) => app.game && app.game.onSnapshot(m));
+net.on('sus', (m) => app.game && app.game.onSus && app.game.onSus(m)); // v1.1: barra de detecção (só o meu medidor)
 net.on('ev', (m) => app.game && app.game.onEvents(m.events));
 net.on('corr', (m) => app.game && app.game.onCorrection(m));
 net.on('ires', (m) => app.game && app.game.onInteractResult(m));
@@ -287,7 +393,7 @@ net.on('resume_fail', (m) => { overlay('reconnecting', false); sessionStorage.re
 net.on('fatal', () => { overlay('reconnecting', false); overlay('disconnected', true); app.input.unlock(); });
 // v2: o servidor avisou que vai reiniciar (atualização/deploy) — explica em vez de "caiu do nada"
 net.on('server_restart', (m) => { app.serverRestart = true; const el = document.getElementById('dcMsg'); if (el) el.textContent = m.msg || 'O servidor foi reiniciado.'; });
-$('#btnDcMenu').addEventListener('click', () => { location.href = isTest ? '/testar' : '/'; });
+$('#btnDcMenu').addEventListener('click', () => { location.href = isTest ? testUrl() : (STANDALONE ? './' : '/'); });
 
 // ---------------- partida ----------------
 async function startGame(m) {
@@ -316,7 +422,7 @@ async function startGame(m) {
     await L.step(0.94, 'Acordando a criatura…');
     await L.finish(isE2E ? 0 : 2500);
     if (token !== app.loadToken || !app.game) return;
-    const pre = m.state && m.state.pre;
+    const pre = m.state && m.state.pre && !m.state.pre.blackout ? m.state.pre : null; // v1.1: apagão em curso não é a cena 'acordando'
     if (pre) app.wake.waiting(m.phase || app.phase, !(app.room && app.room.solo)); // tela preta já por baixo do fade
     L.leave();
     show(null);
@@ -330,6 +436,7 @@ async function startGame(m) {
     } else {
       $('#hud').classList.remove('hidden');
       if (!app.input.locked && !params.has('e2e')) overlay('clickToPlay', true);
+      showControlsCard();
     }
     app.playing = true; updateMusic();
     if (!app.loop) { app.last = performance.now(); app.loop = true; requestAnimationFrame(frame); }
@@ -343,15 +450,25 @@ app.onWakeGo = (g, dur) => {
   app.wakeRunning = true; updateMusic();
   app.wake.play(g.phase, dur).then(() => { app.wakeRunning = false; updateMusic(); });
 };
+// v1.1: cartão de controles — aparece ~14 s no começo da partida; H mostra/esconde
+let ccT = 0;
+function showControlsCard(ms = 14000) { const el = document.getElementById('controlsCard'); if (!el) return; el.classList.remove('hidden'); clearTimeout(ccT); ccT = setTimeout(() => el.classList.add('hidden'), ms); }
+window.addEventListener('keydown', (e) => { if (e.code === 'KeyH' && app.game && app.playing) { const el = document.getElementById('controlsCard'); if (el) { clearTimeout(ccT); el.classList.toggle('hidden'); } } });
+// v1.1: apagão + cartão de fase (sincronizado pelo servidor: 'phase' começa, 'begin' com blackout libera)
+app.blackout = new Blackout(app);
+app.onPhase = (g, e) => { app.blackout.play(e.card, e.blackout || 5); app.music.setTension && app.music.setTension(1, true); };
+app.onBlackoutEnd = (g) => { if (app.game !== g) return; /* o apagão termina sozinho no fim da animação (não corta o cartão se as mensagens chegarem juntas) */ toast(PHASES[g.phase] ? PHASES[g.phase].wake[1] : '', 'warn'); updateMusic(); };
 app.onWakeEnd = (g) => {
   app.wake.finish(); app.wakeRunning = false;
   if (app.game !== g) return;
+  showControlsCard();
   $('#hud').classList.remove('hidden');
   if (!app.input.locked && !params.has('e2e') && g.p.alive) overlay('clickToPlay', true);
   updateMusic();
 };
 function stopGame(keepHud) {
   if (app.wake && app.wake.active) app.wake.finish();
+  if (app.blackout && app.blackout.active) app.blackout.finish();
   if (app.game) { app.game.dispose(); app.game = null; }
   app.playing = false;
   app.music.setTension(0, false);
@@ -373,6 +490,8 @@ function musicTension(dt) {
     if (!g.p.alive || g.p.escaped || g.ended) return app.music.autoTension(0.15);
     const cs = g.crState || (g.lastSnap && g.lastSnap.creature);
     let k = 0.12;
+    app.music.dread = [0, 0.3, 0.65, 1][g.phase] ?? 0.3; // v1.1: pavor cresce com a fase
+    if (g.detect) k = Math.max(k, g.detect.shown * 0.95); // v1.1: a barra de detecção sobe a música
     if (cs) {
       const d = cs.level === g.p.level ? Math.hypot(cs.x - g.p.x, cs.z - g.p.z) : 40 + Math.abs(cs.level - g.p.level) * 10;
       k = Math.max(k, Math.max(0, 1 - d / 26) * 0.75);
@@ -437,10 +556,13 @@ app.ui = {
     setText('#hPhase', PHASES[g.phase].title);
     const nk = g.myKeys || 0;
     setText('#hKeys', `${nk ? `Você tem ${nk} chave${nk > 1 ? 's' : ''}` : 'Você não tem chaves'}<br><span class="door">Porta de saída: ${g.deposited}/${g.keysNeeded} chaves colocadas</span>`);
+    // v1.1: objetivo curto e claro para quem joga pela 1ª vez + a regra da fase atual
     let obj;
-    if (g.exitOpen) obj = 'Objetivo: escape pela porta principal do hall!';
-    else if (nk > 0) obj = 'Objetivo: leve as chaves até a porta de saída (ela aparece através das paredes).';
-    else obj = `Objetivo: ache as ${g.keysNeeded} chaves (gavetas, armários, sobre mesas) e coloque na porta.`;
+    const RULE = { 1: 'Não se mexa quando ela olhar.', 2: 'Ela também ouve: ande agachado (C) e não corra.', 3: 'Ela fareja seu rastro: continue se movendo, longe dela.' };
+    if (g.exitOpen) obj = '<b>FUJA pela porta principal do hall!</b>';
+    else if (nk > 0) obj = `<b>Leve a chave até a porta de saída</b> (ela aparece através das paredes).`;
+    else obj = `<b>Encontre a chave ${Math.min(g.keysNeeded, g.deposited + 1)}/${g.keysNeeded}</b> (gavetas, armários, sobre mesas — tecla E).`;
+    if (!g.exitOpen) obj += `<br><span class="rule">${RULE[g.phase] || ''}</span>`;
     if (!g.p.alive) obj = 'Você foi encontrado — observando os sobreviventes.';
     else if (g.p.escaped) obj = 'Você escapou — aguardando os colegas.';
     setText('#hObj', obj);
@@ -534,5 +656,5 @@ if (params.get('sala')) {
 // retoma a sessão após recarregar a página
 const saved = sessionStorage.getItem('nsm_session');
 if (saved && !params.has('e2e')) {
-  try { const s = JSON.parse(saved); net.session = { code: s.code, token: s.token }; net.connect().then(() => net.send({ t: 'resume', code: s.code, token: s.token })).catch(() => { }); } catch { }
+  try { const s = JSON.parse(saved); if (desk && s.url) net.setServer(s.url); net.session = { code: s.code, token: s.token }; net.connect().then(() => net.send({ t: 'resume', code: s.code, token: s.token })).catch(() => { }); } catch { }
 }

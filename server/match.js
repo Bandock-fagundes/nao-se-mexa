@@ -2,7 +2,7 @@
 import { genParams, generateFromParams } from '../shared/mapgen.js';
 import { World, cellOf } from '../shared/world.js';
 import { Nav } from '../shared/nav.js';
-import { PHASES, PLAYER, CREATURE, AI, CELL, LEVELS, T, NET, SOUND_TYPES, CREAK, WAKE } from '../shared/config.js';
+import { PHASES, PLAYER, CREATURE, AI, CELL, LEVELS, T, NET, SOUND_TYPES, CREAK, WAKE, MAX_PHASE, BLACKOUT } from '../shared/config.js';
 import { makeRng } from '../shared/rng.js';
 import { Creature, STATE_LABEL } from './creature.js';
 import { ScentGrid } from './scent.js';
@@ -15,6 +15,7 @@ const ROOM_SCENT = { kitchen: 0.7, bathroom: 0.7, cellar: 1.2, boiler: 0.8, laun
 export class Match {
   constructor({ seed, phase = 1, players = [], test = false, keySeed, size = 3, wake = false }) {
     this.seed = String(seed); this.phase = phase; this.phaseCfg = PHASES[phase]; this.test = test;
+    this.startPhase = phase; // v1.1: fase em que a partida começou (cada chave colocada avança uma fase)
     // v3: parâmetros completos do gerador — os mesmos que vão para o cliente no 'start'
     this.gen = genParams(this.seed, size);
     this.size = this.gen.size;
@@ -289,6 +290,11 @@ export class Match {
       this.deposited += n; p.keys = 0; p.deposited = (p.deposited || 0) + n;
       this.emit({ type: 'deposit', by: p.id, name: p.name, n, total: this.deposited, needed: this.keysNeeded });
       this.emitSound('key_deposit', e.x, 1.2, e.z, 1, { by: p.id, source: 'player' });
+      // v1.1: progressão — cada chave na porta avança a fase (apagão para todos + cartão "FASE N — ELA …")
+      if (this.deposited < this.keysNeeded) {
+        const np = Math.min(MAX_PHASE, this.startPhase + this.deposited);
+        if (np > this.phase) this.advancePhase(np, p);
+      }
       if (this.deposited >= this.keysNeeded) {
         this.exitOpen = true; this.world.exitOpen = true;
         this.emit({ type: 'exit', open: true, by: p.id, name: p.name });
@@ -297,6 +303,22 @@ export class Match {
       return { ok: true, deposited: n, total: this.deposited };
     }
     return { ok: false, msg: 'Interação desconhecida.' };
+  }
+  // v1.1: muda a fase no meio da partida, sem desconectar ninguém: apagão (congela tudo por BLACKOUT.seconds),
+  // liga os novos sentidos da criatura e zera as barras de detecção.
+  advancePhase(np, by) {
+    this.phase = np; this.phaseCfg = PHASES[np];
+    const c = this.creature;
+    if (c) {
+      c.nextSniffT = this.phaseCfg.smell ? this.t + BLACKOUT.seconds + this.rng.float(...AI.sniffInterval) * 0.6 : Infinity;
+      c.sniffInfo.state = this.phaseCfg.smell ? 'aguardando' : 'inativo';
+      c.sus.clear(); c.detectT.clear(); c.pendingSounds = [];
+      if (['chase', 'attack', 'alert', 'stalk', 'hear', 'investigate', 'search'].includes(c.state)) { c.target = null; c.path = null; c.pickPatrol(); }
+    }
+    this.phaseLog = (this.phaseLog || []).concat([{ phase: np, t: +this.t.toFixed(1), by: by ? by.id : null }]);
+    this.pre = { stage: 'intro', left: BLACKOUT.seconds, ready: new Set(), blackout: true, waited: 0 };
+    const cfg = PHASES[np];
+    this.emit({ type: 'phase', phase: np, title: cfg.title, card: cfg.wake, blackout: BLACKOUT.seconds, by: by ? by.id : null, name: by ? by.name : null });
   }
   // ---------- criatura → mundo ----------
   creatureOpensDoor(id) {
@@ -344,7 +366,9 @@ export class Match {
       if (this.pre.stage === 'wait') { this.pre.waited += dt; this.checkGo(); return; }
       this.pre.left -= dt;
       if (this.pre.left > 0) return;
-      this.pre = null; this.emit({ type: 'begin' });
+      const wasBlackout = this.pre.blackout;
+      this.pre = null; this.emit({ type: 'begin', blackout: !!wasBlackout });
+      if (wasBlackout) this.creatureSound('roar'); // as luzes voltam… e ela grita em algum lugar da casa
     }
     this.t += dt;
     const t = this.t;
@@ -449,7 +473,7 @@ export class Match {
     const parts = this.partOpen.map(a => Array.from(a));
     return {
       seed: this.seed, phase: this.phase, keysNeeded: this.keysNeeded, mapHash: this.map.hash, size: this.size, gen: { ...this.gen },
-      pre: this.pre ? { stage: this.pre.stage, left: +this.pre.left.toFixed(2) } : null,
+      pre: this.pre ? { stage: this.pre.stage, left: +this.pre.left.toFixed(2), blackout: !!this.pre.blackout } : null,
       doors: Array.from(this.world.doorOpen), containers: Array.from(this.containerOpen), parts,
       // chaves: onde estão (o cliente só mostra as visíveis: sobre mesas ou em partes abertas)
       keys: this.keys.map(k => ({ id: k.id, spot: k.spot, state: k.state, by: k.by })),

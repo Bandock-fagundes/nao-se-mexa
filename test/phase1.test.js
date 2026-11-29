@@ -1,7 +1,7 @@
 // Fase 1 — visão: detecção por movimento, linha de visão, sem audição/olfato, perseguição, última posição.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeMatch, clearCorridor, wallSpot, run, stepPlayer, strafe, cc } from './helpers.js';
+import { makeMatch, clearCorridor, wallSpot, run, stepPlayer, strafe, cc, runUntilAlert } from './helpers.js';
 import { visionCheck } from '../server/senses.js';
 import { CELL } from '../shared/config.js';
 
@@ -11,8 +11,8 @@ test('F1: a criatura detecta um jogador em movimento dentro do campo de visão',
   const m = makeMatch(1, SEED);
   const c = clearCorridor(m, 1, 30); assert.ok(c, 'corredor livre');
   m.debugPlaceCreature(c.x0, c.z, c.L, Math.PI / 2); // olhando +x
-  m.debugPlacePlayer('p1', c.x0 + 10, c.z, c.L);
-  run(m, 1.5, strafe(m, 'p1'));
+  m.debugPlacePlayer('p1', c.x0 + 5, c.z, c.L);
+  runUntilAlert(m, 4, strafe(m, 'p1'));
   assert.ok(['alert', 'chase'].includes(m.creature.state), 'estado = ' + m.creature.state);
   assert.equal(m.creature.target, 'p1');
 });
@@ -33,7 +33,7 @@ test('F1: jogador imóvel não é detectado apenas por estar visível (rotação
   const m = makeMatch(1, SEED);
   const c = clearCorridor(m, 1, 30);
   m.debugPlaceCreature(c.x0, c.z, c.L, Math.PI / 2);
-  m.debugPlacePlayer('p1', c.x0 + 8, c.z, c.L);
+  m.debugPlacePlayer('p1', c.x0 + 5, c.z, c.L);
   const p = m.players.get('p1');
   // o jogador gira a câmera sem mover o corpo (lanterna desligada: o feixe é outra regra, testada abaixo)
   run(m, 5, (t) => m.applyInput('p1', { x: p.x, z: p.z, yaw: Math.sin(t * 3) * 2, pitch: Math.cos(t * 2) * 0.6, fl: false }));
@@ -93,8 +93,8 @@ test('F1: a criatura persegue um alvo detectado por caminho válido', () => {
   const m = makeMatch(1, SEED);
   const c = clearCorridor(m, 1, 30);
   m.debugPlaceCreature(c.x0, c.z, c.L, Math.PI / 2);
-  m.debugPlacePlayer('p1', c.x0 + 12, c.z, c.L);
-  run(m, 1.0, strafe(m, 'p1'));
+  m.debugPlacePlayer('p1', c.x0 + 7, c.z, c.L);
+  runUntilAlert(m, 4, strafe(m, 'p1'));
   assert.ok(['alert', 'chase'].includes(m.creature.state));
   const d0 = Math.hypot(m.creature.x - m.players.get('p1').x, m.creature.z - m.players.get('p1').z);
   run(m, 1.5);
@@ -109,8 +109,8 @@ test('F1: a criatura investiga a última posição conhecida quando perde o alvo
   const m = makeMatch(1, SEED);
   const c = clearCorridor(m, 1, 30);
   m.debugPlaceCreature(c.x0, c.z, c.L, Math.PI / 2);
-  m.debugPlacePlayer('p1', c.x0 + 9, c.z, c.L);
-  run(m, 0.8, strafe(m, 'p1'));
+  m.debugPlacePlayer('p1', c.x0 + 6, c.z, c.L);
+  runUntilAlert(m, 4, strafe(m, 'p1'));
   assert.ok(['alert', 'chase'].includes(m.creature.state));
   const lk = { x: m.players.get('p1').x, z: m.players.get('p1').z };
   // o jogador some da visão (outro andar, longe) — a criatura não recebe a nova posição

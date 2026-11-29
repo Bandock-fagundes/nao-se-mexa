@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeMatch, clearCorridor, run, stepPlayer, strafe, cc } from './helpers.js';
+import { runUntilAlert } from './helpers.js';
 import { ScentGrid } from '../server/scent.js';
 import { AI, CREATURE, CELL } from '../shared/config.js';
 import { hearingCheck, makeSoundEvent } from '../server/senses.js';
@@ -15,8 +16,8 @@ test('F3: comportamentos anteriores continuam (visão e audição ativas)', () =
   assert.ok(m.phaseCfg.vision && m.phaseCfg.hearing && m.phaseCfg.smell);
   const c = clearCorridor(m, 1, 30);
   m.debugPlaceCreature(c.x0, c.z, c.L, Math.PI / 2);
-  m.debugPlacePlayer('p1', c.x0 + 9, c.z, c.L);
-  run(m, 1.2, strafe(m, 'p1'));
+  m.debugPlacePlayer('p1', c.x0 + 5, c.z, c.L);
+  runUntilAlert(m, 4, strafe(m, 'p1'));
   assert.ok(['alert', 'chase'].includes(m.creature.state));
   const h = hearingCheck(m, m.creature, makeSoundEvent(m, 'step_run', c.x0 + 5, 0, c.z, c.L));
   assert.equal(h.heard, true);
